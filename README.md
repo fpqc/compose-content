@@ -1,0 +1,67 @@
+# Content Compose
+
+An experimental Android renderer for a small set of prepared pages. Write a page as a normal Compose function. Once the pages are ready, a turn moves their shared parent surface. Page content can still recompose and refresh independently.
+
+~~~kotlin
+@Composable
+fun Reader(pages: List<String>) {
+    val state = rememberContentState()
+    Column(Modifier.fillMaxSize()) {
+        ContentViewport(
+            pageCount = pages.size,
+            state = state,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) { index ->
+            Box(Modifier.fillMaxSize().background(Color.White).padding(24.dp)) {
+                BasicText(pages[index])
+            }
+        }
+        BasicText(
+            text = "Next page",
+            modifier = Modifier.clickable(enabled = state.isReady) {
+                state.goTo(state.currentPage + 1, durationMillis = 400)
+            }.padding(16.dp),
+        )
+    }
+}
+~~~
+
+Supply a nonempty list and a bounded viewport. The [sample reader](sample/src/main/kotlin/dev/contentcompose/sample/ReaderActivity.kt) is a complete example. It uses the same composable page function for four pages, passes paper color as an argument, and reads ink color from a CompositionLocal supplied above the viewport. Switch to Night and turn a page to check both current and offscreen content.
+
+## Build
+
+Use Android SDK 37 and JDK 21 or 24. This is an independent Gradle project with a pinned wrapper. The sample and library target devices running Android 15 (API 35) or later with hardware acceleration.
+
+~~~sh
+./gradlew :renderer:testDebugUnitTest :renderer:assembleRelease :sample:assembleDebug
+~~~
+
+Use gradlew.bat on Windows. The AAR is under renderer/build/outputs/aar. For local use depend on project(":renderer") as the sample does so Gradle resolves Compose dependencies. The AAR alone does not bundle them. There is no published artifact.
+
+## What stays live
+
+[ContentViewport](renderer/src/main/kotlin/dev/contentcompose/ContentViewport.kt) links each page's ComposeView to the caller's composition context. Page functions can use ordinary Compose layouts, modifiers, text, remembered state, effects and composition locals. State reads and recomposition work through Compose. Pages remain composed offscreen, so effects also remain active. Page identity is positional. Changing the page count or replacing the controller recreates the host.
+
+[SurfaceStrip](renderer/src/main/kotlin/dev/contentcompose/SurfaceStrip.kt) records dirty page trees into RenderNodes and asks HardwareBufferRenderer for immutable pixels. A worker waits for completion. The submitting thread closes the renderer, then replaces that page's buffer. [PageWork](renderer/src/main/kotlin/dev/contentcompose/PageWork.kt) keeps one render in flight per page and remembers newer invalidations. First publication waits for the full set. Later changes publish per page, so multi-page updates are not atomic.
+
+The strip is clipped to a rectangular viewport. Each child stays at its assigned horizontal position. Moving an unchanged strip sets one SurfaceControl position. A timed turn uses the main thread's Choreographer and FastOutSlowIn. Intermediate offsets are plain integers. The controller publishes settled page changes through Compose state. App code observing those changes can still cause work at settlement.
+
+Call goTo on the main thread. A duration of zero moves immediately. A newer command replaces the current animation at its latest submitted position. Invalid destinations and commands before readiness return false. A successful return means accepted. Settlement means submitted, without waiting for a physical display fence.
+
+## Boundaries
+
+* This prototype eagerly prepares every supplied page. Pass a small resident set. At 1008 Ã— 2244 four RGBA buffers alone take about 34.5 MiB. Replacement can temporarily require another buffer per changing page. Long books need a separate residency and eviction policy.
+* Use a stationary, untransformed rectangle. Child surfaces sit above the window in that rectangle. Compose sibling clipping, rotation, rounded corners, popovers in the same window and arbitrary z-order are not reproduced. Keep controls outside it.
+* The page exports pixels. It does not forward taps, focus, text selection or accessibility semantics to the translated page. Staging descendants are excluded from accessibility. Expose controls and an accessible content alternative separately. Embedded platform surfaces and continuously animated content are outside the tested use case.
+* Page rendering requires supported GPU and compositor buffers. There is no software fallback. This is an experiment, not a production reader.
+* The motion benchmark in TurnLab used frozen pages with the staging trees removed. This library deliberately retains the compositions for updates. The benchmark does not establish performance for arbitrary live composables.
+
+## Verification
+
+The JVM tests cover initial publication, dirty-page isolation, in-flight invalidation coalescing, duplicate completion and worker shutdown bookkeeping. For a device check, launch the sample, advance one page, change the theme, advance again, return, restore the theme and return to page one. Confirm each title and color change, then repeat theme changes while turning pages. Check the status and navigation controls stay outside the page surface.
+
+The Pixel 8 Pro check exercised the visible and offscreen pages, switching day and night, comparing returned content and repeating 24 additional theme switches with forward and backward turns. A native lifetime race surfaced during development when the fence worker closed the renderer before draw returned. Cleanup now runs on the submitting main thread. The repeated device check passed with this change.
+
+## Origin
+
+The renderer grew out of Doxa's TurnLab. This repository carries the originating project's [license text](LICENSE). The Android implementation uses platform and AndroidX APIs and contains no vendored AndroidX source.
