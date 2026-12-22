@@ -16,6 +16,7 @@ internal class SurfaceStrip(
     val width: Int,
     val height: Int,
     count: Int,
+    parent: SurfaceControl? = null,
     private val ready: () -> Unit,
 ) : AutoCloseable {
     private val clip = SurfaceControl.Builder().setName("ContentViewport").build()
@@ -27,6 +28,7 @@ internal class SurfaceStrip(
     private var top = Int.MIN_VALUE
     private val work = PageWork(count)
     private var closed = false
+    private var initialized = false
 
     private inner class Page(index: Int) {
         val layer = SurfaceControl.Builder().setParent(strip).setName("ContentPage$index").build()
@@ -38,11 +40,12 @@ internal class SurfaceStrip(
     private val pages = List(count) { Page(it) }
 
     init {
-        checkNotNull(host.rootSurfaceControl?.buildReparentTransaction(clip)).use {
+        (if (parent == null) checkNotNull(host.rootSurfaceControl?.buildReparentTransaction(clip))
+            else SurfaceControl.Transaction().reparent(clip, parent)).use {
             it.setLayer(clip, 1).setCrop(clip, Rect(0, 0, width, height)).apply()
         }
         tx.setVisibility(strip, true).apply()
-        align()
+        if (parent == null) align()
     }
 
     fun align() {
@@ -62,6 +65,24 @@ internal class SurfaceStrip(
         tx.setPosition(strip, -x.toFloat(), 0f).apply()
     }
 
+    // Reposition and recycle slots atomically. Never publish a late frame for a previous key.
+    private val epochs = IntArray(count)
+    private val published = BooleanArray(count)
+    fun available(slot: Int) = published[slot]
+
+    fun arrange(offsets: IntArray, changed: BooleanArray) {
+        pages.forEachIndexed { i, page ->
+            if (changed[i]) {
+                epochs[i]++
+                published[i] = false
+                work.invalidate(i)
+                tx.setVisibility(page.layer, false)
+            }
+            tx.setPosition(page.layer, offsets[i] * width.toFloat(), 0f)
+        }
+        tx.setPosition(strip, 0f, 0f).apply()
+    }
+
     fun dirty(index: Int) {
         work.invalidate(index)
     }
@@ -69,6 +90,7 @@ internal class SurfaceStrip(
     fun record(index: Int, view: View) {
         val page = pages[index]
         if (view.isLayoutRequested || !work.begin(index)) return
+        val epoch = epochs[index]
         val node = RenderNode("Page$index")
         node.setPosition(0, 0, width, height)
         val canvas: Canvas = node.beginRecording()
@@ -85,18 +107,20 @@ internal class SurfaceStrip(
                 // The callback may run before the main thread returns from HWUI's
                 // native draw call. Only destroy the RenderProxy on that same thread.
                 renderer.close()
-                val wasReady = work.ready
                 val again = work.finish(index)
                 if (closed && work.idle) worker.shutdown()
-                if (closed || !ok || result.status != 0) {
+                if (closed || epoch != epochs[index] || !ok || result.status != 0) {
                     buffer.close()
+                    if (!closed && again) host.invalidate()
                     check(closed || (ok && result.status == 0)) { "Page rendering failed" }
                 } else {
                     val previous = page.pixels
-                    tx.setBuffer(page.layer, buffer).apply()
+                    published[index] = true
+                    tx.setBuffer(page.layer, buffer).setVisibility(page.layer, true).apply()
                     page.pixels = buffer
                     previous?.close()
-                    if (!wasReady && work.ready) {
+                    if (!initialized && work.ready && published.all { it }) {
+                        initialized = true
                         ready()
                         show(host.isShown)
                     }

@@ -75,3 +75,11 @@ See the [backlog](BACKLOG.md) for open work.
 ## License
 
 Content Compose is licensed under the [Apache License, Version 2.0](LICENSE), the same license used by [AndroidX](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/LICENSE.txt). The renderer grew out of Doxa's TurnLab. The Android implementation uses platform and AndroidX APIs and contains no vendored AndroidX source.
+
+## ResidentViewport
+
+For long documents on API 35+, pass the current page, positive page count and a remembered ResidentMotion. Supply an opaque, full-size page composable. The host keeps three positional slots. A page retains its slot while it stays adjacent, and replacing a page key disposes its composition. The app is responsible for loading document data, translating logical destinations and cancelling obsolete commands.
+
+The SurfaceView contains the native strip under the app window. Its transparent backing frame lets controls drawn over the viewport remain visible. Only the centered ComposeView receives touch events and exposes its descendants to accessibility. Place gestures inside the page function. As with ContentViewport, the host needs a stationary rectangular viewport. Input and semantics track the committed page during movement.
+
+Use dragBy with physical pixels and target with horizontal pixels per second, then animateTo on the main thread. Positive screen velocity means rightward movement. A successful animation ends at a submitted surface position. Commit that logical page immediately. An unprepared destination returns false, so the owner can select it directly and wait for new buffers. A newer gesture or a detached host cancels a pending animation. Call reset to abandon a drag. This API supports adjacent snaps, without a continuous multi-page fling or a physical display acknowledgement.
