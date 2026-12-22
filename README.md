@@ -54,7 +54,7 @@ Call goTo on the main thread. A duration of zero moves immediately. A newer comm
 
 ## Boundaries
 
-* This prototype eagerly prepares every supplied page. Pass a small resident set. At 1008 Ãƒâ€” 2244 four RGBA buffers alone take about 34.5 MiB. Replacement can temporarily require another buffer per changing page. Long books need a separate residency and eviction policy.
+* This prototype eagerly prepares every supplied page. Pass a small resident set. At 1008 by 2244 four RGBA buffers alone take about 34.5 MiB. Replacement can temporarily require another buffer per changing page. Long books need a separate residency and eviction policy.
 * Use a stationary, untransformed rectangle. Child surfaces sit above the window in that rectangle. Compose sibling clipping, rotation, rounded corners, popovers in the same window and arbitrary z-order are not reproduced. Keep controls outside it.
 * The page exports pixels. It does not forward taps, focus, text selection or accessibility semantics to the translated page. Staging descendants are excluded from accessibility. Expose controls and an accessible content alternative separately. Embedded platform surfaces and continuously animated content are outside the tested use case.
 * Page rendering requires supported GPU and compositor buffers. There is no software fallback. This is an experiment, not a production reader.
@@ -64,7 +64,7 @@ Call goTo on the main thread. A duration of zero moves immediately. A newer comm
 
 The sample's default mode displays `Leaf` in `ContentViewport`. Start a fresh `ReaderActivity` with the Boolean intent extra `reference=true` to display the same `Leaf` in an ordinary Compose `Box` with identical bounds. The reference mode switches pages immediately. Compare settled pages after navigation and theme changes.
 
-On the Pixel 8 Pro, all nine settled RGB comparisons matched pixel for pixel in the 1008 × 1630 content region. The sequence was page one, Next, Night, Next, Next, Day, Previous, Previous, Previous. This checks the sample’s text and layout across four pages and two themes. It does not establish pixel parity for all Compose components.
+On the Pixel 8 Pro, all nine settled RGB comparisons matched pixel for pixel in the 1008 by 1630 content region. The sequence was page one, Next, Night, Next, Next, Day, Previous, Previous, Previous. This checks the sample's text and layout across four pages and two themes. It does not establish pixel parity for all Compose components.
 
 The JVM tests cover initial publication, dirty-page isolation, in-flight invalidation coalescing, duplicate completion and worker shutdown bookkeeping. For a device check, launch the sample, advance one page, change the theme, advance again, return, restore the theme and return to page one. Confirm each title and color change, then repeat theme changes while turning pages. Check the status and navigation controls stay outside the page surface.
 
