@@ -22,7 +22,8 @@ import dev.contentcompose.rememberContentState
 class ReaderActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { Reader() }
+        val reference = intent.getBooleanExtra("reference", false)
+        setContent { Reader(reference) }
     }
 }
 
@@ -38,24 +39,33 @@ private val paragraphs = listOf(
 )
 
 @Composable
-private fun Reader() {
+private fun Reader(reference: Boolean) {
     val state = rememberContentState()
+    var referencePage by remember { mutableIntStateOf(0) }
+    val currentPage = if (reference) referencePage else state.currentPage
     var night by remember { mutableStateOf(false) }
     val paper = if (night) Ink else Paper
     CompositionLocalProvider(LocalInk provides if (night) Paper else Ink) {
         Column(Modifier.fillMaxSize().background(paper).systemBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(22.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Label("CONTENT COMPOSE")
-                Label("0${state.currentPage + 1}  /  04")
+                Label("0${currentPage + 1}  /  04")
             }
-            ContentViewport(titles.size, Modifier.weight(1f).fillMaxWidth(), state) { page ->
-                Leaf(page, paper)
+            val bounds = Modifier.weight(1f).fillMaxWidth()
+            if (reference) {
+                Box(bounds) { Leaf(currentPage, paper) }
+            } else {
+                ContentViewport(titles.size, bounds, state) { page -> Leaf(page, paper) }
             }
             Row(Modifier.fillMaxWidth().height(72.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf("Previous", if (night) "Day" else "Night", "Next").forEachIndexed { i, title ->
-                    Box(Modifier.weight(1f).fillMaxHeight().clickable(enabled = state.isReady) {
+                    Box(Modifier.weight(1f).fillMaxHeight().clickable(enabled = reference || state.isReady) {
                         if (i == 1) night = !night
-                        else state.goTo(state.currentPage + i - 1, 400)
+                        else {
+                            val target = currentPage + i - 1
+                            if (reference) referencePage = target.coerceIn(titles.indices)
+                            else state.goTo(target, 400)
+                        }
                     }, contentAlignment = Alignment.Center) { Label(title) }
                 }
             }
