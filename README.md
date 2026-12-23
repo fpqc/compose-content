@@ -1,6 +1,6 @@
 # Compose Content
 
-An experimental Android library for turning pages written in Jetpack Compose. The default **RetainedPager** slides pages by moving their graphics layers without repeating layout on every frame. Text, images, and annotations can still update through ordinary Compose state.
+An experimental Android library for turning pages written in Jetpack Compose. Write each page as a regular composable and let **RetainedPager** handle movement.
 
 **Android 15+ · Kotlin · [Apache 2.0](LICENSE)**
 
@@ -8,7 +8,9 @@ An experimental Android library for turning pages written in Jetpack Compose. Th
 
 ![Stock Pager moves a lazy layout, RetainedPager moves graphics layers, a View redraws in the app window, and the experimental strip moves surfaces through SurfaceControl.](docs/motion.svg)
 
-The [experimental SurfaceControl strip](docs/compositor.md#turnlab-measurements) can move prepared pages without redrawing the app window. TurnLab measured earlier motion with frozen pages. RetainedPager keeps live content and interaction in the Compose tree.
+**Why the graphics layer matters.** Compose still owns everything above it, including text layout, selection, and annotations. RetainedPager moves the page at draw time, so a slide can skip repeated measurement and placement. A curl effect on the same layer bends the text and its saved highlights together.
+
+The [experimental SurfaceControl strip](docs/compositor.md#turnlab-measurements) can move prepared pages without redrawing the app window. TurnLab measured earlier motion with frozen pages.
 
 ## Run the sample
 
