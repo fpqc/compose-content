@@ -41,6 +41,8 @@ class ResidentMotion(
     }
 
     internal var host: ResidentHost? = null
+    /** Absolute logical position in page units. The host commits nearest-page changes separately. */
+    fun position(page: Double) { host?.position(page) }
     fun dragBy(pixels: Float) { host?.dragBy(pixels) }
     fun target(velocity: Float): Int? = host?.target(velocity)
     suspend fun animateTo(page: Int, millis: Int): Boolean = host?.animateTo(page, millis) ?: false
@@ -55,6 +57,10 @@ fun ResidentViewport(
     motion: ResidentMotion,
     modifier: Modifier = Modifier,
     reverse: Boolean = false,
+    overview: Boolean = false,
+    gapPixels: Float = 0f,
+    durationMillis: Int = 220,
+    background: Int = android.graphics.Color.BLACK,
     page: @Composable (Int) -> Unit,
 ) {
     val parent = rememberCompositionContext()
@@ -64,7 +70,10 @@ fun ResidentViewport(
             factory = { ResidentHost(it, motion, parent, content) },
             modifier = modifier,
             onRelease = { it.release() },
-            update = { it.select(currentPage, pageCount, reverse) }
+            update = {
+                it.select(currentPage, pageCount, reverse)
+                it.overview(overview, gapPixels, durationMillis, background)
+            }
         )
     }
 }
@@ -83,6 +92,13 @@ internal class ResidentHost(
     private var active = false
     private var offset = 0f
     private var generation = 0
+    private var overview = false
+    private var fraction = 0f
+    private var gap = 0f
+    private var paper = android.graphics.Color.BLACK
+    private var position: Double? = null
+    private var zoom: Choreographer.FrameCallback? = null
+    private var total = 0
     private val clock = Choreographer.getInstance()
     private var scheduled = false
     private val dragFrame = Choreographer.FrameCallback { time ->
@@ -133,7 +149,73 @@ internal class ResidentHost(
         }
     }
 
+    private fun project() = guard {
+        val current = strip ?: return@guard
+        val delta = ((position ?: center.toDouble()) - center).toFloat() * direction
+        current.project(StripProjection(current.width, current.height, 1f - .30f * fraction,
+            gap * fraction), delta)
+    }
+
+    fun position(page: Double) {
+        if (!overview || !page.isFinite()) return
+        val target = page.coerceIn(0.0, (total - 1).toDouble())
+        val next = kotlin.math.floor(target + .5).toInt()
+        if (next != center && !ready(next)) {
+            motion.fail("Overview outran resident pages at $next")
+            return
+        }
+        position = target
+        project()
+    }
+
+    fun overview(open: Boolean, spacing: Float, millis: Int, color: Int) {
+        if (paper != color) {
+            paper = color
+            if (active) guard { paintBackdrop(output.holder) }
+        }
+        if (overview == open && gap == spacing) return
+        gap = spacing
+        if (overview == open) {
+            project()
+            return
+        }
+        overview = open
+        generation++
+        cancelDrag()
+        offset = 0f
+        position = null
+        zoom?.let(clock::removeFrameCallback)
+        val start = System.nanoTime()
+        val from = fraction
+        val to = if (open) 1f else 0f
+        val span = millis * 1e6f * android.animation.ValueAnimator.getDurationScale()
+        android.os.Trace.beginSection(if (open) "CC.enterOverview" else "CC.exitOverview")
+        try {
+            project()
+        } finally { android.os.Trace.endSection() }
+        // The window and child surface have separate timelines. Mark both sides for trace joins.
+        if (isAttachedToWindow && isHardwareAccelerated) {
+            viewTreeObserver.registerFrameCommitCallback {
+                android.os.Trace.beginSection(if (open) "CC.overviewWindowCommitted" else "CC.readerWindowCommitted")
+                android.os.Trace.endSection()
+            }
+            invalidate()
+        }
+        val animation = object : Choreographer.FrameCallback {
+            override fun doFrame(time: Long) {
+                if (zoom !== this) return
+                val t = if (span <= 0) 1f else ((time - start) / span).coerceIn(0f, 1f)
+                fraction = from + (to - from) * FastOutSlowInEasing.transform(t)
+                project()
+                if (t < 1f) clock.postFrameCallback(this) else zoom = null
+            }
+        }
+        zoom = animation
+        clock.postFrameCallback(animation)
+    }
+
     fun select(page: Int, count: Int, reverse: Boolean) {
+        total = count
         val next = residentPages(page, count)
         val sign = if (reverse) -1 else 1
         val changed = BooleanArray(3) { next[it] != ids[it].intValue }
@@ -150,7 +232,8 @@ internal class ResidentHost(
             getChildAt(i + 1).importantForAccessibility =
                 if (index == page) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        guard { strip?.arrange(offsets(), changed) }
+        if (position?.let { kotlin.math.abs(it - page) > .501 } == true) position = null
+        guard { strip?.arrange(offsets(), changed, ((position ?: page.toDouble()) - page).toFloat() * direction) }
         invalidate()
     }
 
@@ -172,6 +255,9 @@ internal class ResidentHost(
     }
 
     fun release() {
+        zoom?.let(clock::removeFrameCallback)
+        zoom = null
+        fraction = if (overview) 1f else 0f
         if (motion.host === this) motion.host = null
         closeStrip()
     }
@@ -188,9 +274,13 @@ internal class ResidentHost(
     override fun surfaceCreated(holder: SurfaceHolder) { active = true }
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) = guard {
         closeStrip()
-        // Publish a transparent backing frame for the SurfaceView and its child layers.
+        paintBackdrop(holder)
+        invalidate()
+    }
+
+    private fun paintBackdrop(holder: SurfaceHolder) {
         holder.lockCanvas()?.let { canvas ->
-            try { canvas.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR) }
+            try { canvas.drawColor(paper, android.graphics.PorterDuff.Mode.SRC) }
             finally { holder.unlockCanvasAndPost(canvas) }
         }
         invalidate()
@@ -217,6 +307,7 @@ internal class ResidentHost(
                 strip = SurfaceStrip(this, width, height, 3, output.surfaceControl, motion::fail) {}.also {
                     it.arrange(offsets(), BooleanArray(3))
                 }
+                project()
             }
             repeat(3) { strip?.record(it, getChildAt(it + 1)) }
         }
@@ -255,6 +346,11 @@ internal class ResidentHost(
     }
 
     suspend fun animateTo(page: Int, millis: Int): Boolean {
+        if (overview) {
+            position = null
+            project()
+            return true
+        }
         if (!ready(page) || !ready(center)) return false
         cancelDrag()
         val token = ++generation

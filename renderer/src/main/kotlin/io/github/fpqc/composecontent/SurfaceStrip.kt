@@ -35,6 +35,20 @@ internal class SurfaceStrip(
     private var fading = false
     private var layout = IntArray(count) { it }
     private var lastIncoming = -1
+    private var projection: StripProjection? = null
+
+    fun project(view: StripProjection, offset: Float) {
+        if (lastIncoming >= 0) restore()
+        if (projection != view) {
+            tx.setScale(strip, view.scale, view.scale)
+            pages.forEachIndexed { i, page ->
+                tx.setPosition(page.layer, layout[i] * view.stride / view.scale, 0f)
+            }
+        }
+        projection = view
+        tx.setPosition(strip, view.left(0, offset), view.top).apply()
+    }
+
 
     private fun restore() {
         if (fading) {
@@ -118,7 +132,7 @@ internal class SurfaceStrip(
     private val published = BooleanArray(count)
     fun available(slot: Int) = published[slot]
 
-    fun arrange(offsets: IntArray, changed: BooleanArray) {
+    fun arrange(offsets: IntArray, changed: BooleanArray, displacement: Float = 0f) {
         restore()
         layout = offsets
         pages.forEachIndexed { i, page ->
@@ -128,9 +142,11 @@ internal class SurfaceStrip(
                 work.invalidate(i)
                 tx.setVisibility(page.layer, false)
             }
-            tx.setPosition(page.layer, offsets[i] * width.toFloat(), 0f)
+            val pitch = projection?.let { it.stride / it.scale } ?: width.toFloat()
+            tx.setPosition(page.layer, offsets[i] * pitch, 0f)
         }
-        tx.setPosition(strip, 0f, 0f).apply()
+        val view = projection
+        if (view == null) move(0) else project(view, displacement)
     }
 
     fun dirty(index: Int) {
