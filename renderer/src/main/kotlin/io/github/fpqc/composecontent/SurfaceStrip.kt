@@ -31,6 +31,7 @@ internal class SurfaceStrip(
     private var closed = false
     private var initialized = false
     private var shader: ShaderFrames? = null
+    private var activeShader: Transition.Shader? = null
     private var fading = false
     private var layout = IntArray(count) { it }
     private var lastIncoming = -1
@@ -44,6 +45,8 @@ internal class SurfaceStrip(
             fading = false
         }
         shader?.hide(tx)
+        activeShader?.reset()
+        activeShader = null
         lastIncoming = -1
     }
 
@@ -63,7 +66,8 @@ internal class SurfaceStrip(
             Route.RENDER -> {
                 val output = shader ?: ShaderFrames(host, clip, width, height, failure).also { shader = it }
                 tx.apply()
-                output.render(effect as Transition.Shader, checkNotNull(pages[from].pixels),
+                activeShader = effect as Transition.Shader
+                output.render(effect, checkNotNull(pages[from].pixels),
                     checkNotNull(pages[to].pixels), frame, deadline)
             }
         }
@@ -196,6 +200,8 @@ internal class SurfaceStrip(
         if (closed) return
         closed = true
         shader?.close()
+        activeShader?.reset()
+        activeShader = null
         tx.reparent(clip, null).apply()
         tx.close()
         pages.forEach { it.layer.release(); it.pixels?.close() }

@@ -10,6 +10,8 @@ sealed interface Transition {
     data object Fade : Transition
     fun interface Shader : Transition {
         fun draw(canvas: Canvas, outgoing: Bitmap, incoming: Bitmap, frame: TurnFrame)
+        /** End the current pair, including reversal, cancellation, resize and host disposal. */
+        fun reset() {}
     }
 }
 
