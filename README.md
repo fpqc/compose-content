@@ -4,6 +4,12 @@ An experimental Android library for turning pages written in Jetpack Compose. Th
 
 **Android 15+ · Kotlin · [Apache 2.0](LICENSE)**
 
+## Where page motion happens
+
+![Stock Pager moves a lazy layout, RetainedPager moves graphics layers, a View redraws in the app window, and the experimental strip moves surfaces through SurfaceControl.](docs/motion.svg)
+
+The [experimental SurfaceControl strip](docs/compositor.md#turnlab-measurements) can move prepared pages without redrawing the app window. TurnLab measured earlier motion with frozen pages. RetainedPager keeps live content and interaction in the Compose tree.
+
 ## Run the sample
 
 Build with Android SDK 37 and JDK 21 or 24. Use `gradlew.bat` on Windows.

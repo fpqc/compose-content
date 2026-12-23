@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="414" viewBox="0 0 960 414" role="img" aria-labelledby="title desc">
+  <title id="title">Where page motion happens</title>
+  <desc id="desc">Stock Compose Pager changes layout. RetainedPager moves Compose graphics layers. A traditional Android View draws in the app window. The experimental strip moves prepared surfaces through SurfaceControl. SurfaceFlinger composites the display.</desc>
+  <rect width="960" height="414" rx="18" fill="#101c2b"/>
+  <g font-family="Arial, sans-serif">
+    <g fill="#a7b9cb" font-size="14" font-weight="bold" letter-spacing="2">
+      <text x="32" y="35">PAGE MOTION</text>
+      <text x="435" y="35">ANDROID RENDERING STACK</text>
+    </g>
+    <path d="M32 51H928 M32 136H928 M32 207H928 M32 278H928 M32 349H928" stroke="#2c3e51"/>
+    <path d="M398 78V379" stroke="#60778e" stroke-width="2"/>
+    <path d="m392 374 6 7 6-7" stroke="#a7b9cb" stroke-width="2" fill="none"/>
+    <g font-size="21" font-weight="bold">
+      <text x="84" y="88" fill="#c1b6ff">Stock Compose Pager</text>
+      <text x="84" y="167" fill="#61e5c2">RetainedPager</text>
+      <text x="84" y="238" fill="#92c9ff">Traditional View</text>
+      <text x="84" y="309" fill="#ffcb80">Compositor strip</text>
+    </g>
+    <g fill="#c4d2df" font-size="17">
+      <text x="84" y="112">Scroll the lazy layout</text>
+      <text x="84" y="190">Move retained layers</text>
+      <text x="84" y="261">Redraw the view</text>
+      <text x="84" y="332">Move prepared surfaces</text>
+    </g>
+    <g fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <g stroke="#c1b6ff">
+        <rect x="33" y="79" width="34" height="28" rx="4"/>
+        <path d="M42 79v28m16-28v28M332 93h66"/>
+      </g>
+      <g stroke="#61e5c2">
+        <path d="m50 155 18 9-18 9-18-9zM32 172l18 9 18-9M32 180l18 9 18-9M332 172h66"/>
+      </g>
+      <g stroke="#92c9ff">
+        <rect x="33" y="228" width="34" height="29" rx="4"/>
+        <path d="M33 236h34m-27 7h20m-20 7h13M332 243h66"/>
+      </g>
+      <g stroke="#ffcb80">
+        <rect x="32" y="298" width="15" height="22" rx="2"/>
+        <rect x="53" y="298" width="15" height="22" rx="2"/>
+        <path d="M35 328h30m-5-5 5 5-5 5M332 314h66"/>
+      </g>
+    </g>
+    <g stroke="#101c2b" stroke-width="4">
+      <circle cx="398" cy="93" r="9" fill="#c1b6ff"/>
+      <circle cx="398" cy="172" r="9" fill="#61e5c2"/>
+      <circle cx="398" cy="243" r="9" fill="#92c9ff"/>
+      <circle cx="398" cy="314" r="9" fill="#ffcb80"/>
+    </g>
+    <g fill="#f1f6fc" font-size="20">
+      <text x="435" y="84">HorizontalPager → LazyLayout</text>
+      <text x="435" y="179">Compose graphics layers</text>
+      <text x="435" y="238">Android View hierarchy</text>
+      <text x="435" y="309">SurfaceControl</text>
+      <text x="435" y="385">SurfaceFlinger</text>
+    </g>
+    <g fill="#a7b9cb" font-size="17">
+      <text x="435" y="111">SubcomposeLayout → LayoutNode → NodeCoordinator</text>
+      <text x="435" y="262">AndroidComposeView and custom Views use HWUI</text>
+      <text x="435" y="333">One transaction positions the strip</text>
+      <text x="602" y="385">Composites the display</text>
+    </g>
+    <rect x="710" y="155" width="110" height="32" rx="16" fill="#16453f"/>
+    <text x="765" y="176" text-anchor="middle" fill="#83f5d8" font-size="13" font-weight="bold" letter-spacing="1.5">DEFAULT</text>
+  </g>
+</svg>
