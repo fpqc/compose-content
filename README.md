@@ -65,7 +65,7 @@ Call goTo on the main thread. A duration of zero moves immediately. A newer comm
 
 ## Verification
 
-The sample's default mode displays `Leaf` in `ContentViewport`. Start a fresh `ReaderActivity` with the Boolean intent extra `reference=true` to display the same `Leaf` in an ordinary Compose `Box` with identical bounds. The reference mode switches pages immediately. Compare settled pages after navigation and theme changes.
+The sample displays `Leaf` in `ResidentViewport`. The default transition is a compositor slide. The string intent extra `transition` selects `fade` for compositor alpha or `shader` for an original AGSL blend. Start a fresh `ReaderActivity` with the Boolean intent extra `reference=true` to display the same `Leaf` in an ordinary Compose `Box` with identical bounds. The reference mode switches pages immediately. Compare settled pages after navigation and theme changes.
 
 On the Pixel 8 Pro, all nine settled RGB comparisons matched pixel for pixel in the 1008 by 1630 content region. The sequence was page one, Next, Night, Next, Next, Day, Previous, Previous, Previous. This checks the sample's text and layout across four pages and two themes. It does not establish pixel parity for all Compose components.
 

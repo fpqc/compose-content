@@ -7,6 +7,7 @@ group = "io.github.fpqc.composecontent"
 android {
     namespace = "io.github.fpqc.composecontent"
     compileSdk = 37
+    compileSdkMinor = providers.gradleProperty("composeSdkMinor").orNull?.toInt() ?: 0
     defaultConfig { minSdk = 35 }
     buildFeatures { compose = true }
 }

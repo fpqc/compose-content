@@ -16,14 +16,21 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.github.fpqc.composecontent.ContentViewport
-import io.github.fpqc.composecontent.rememberContentState
+import io.github.fpqc.composecontent.ResidentMotion
+import io.github.fpqc.composecontent.ResidentViewport
+import io.github.fpqc.composecontent.Transition
+import kotlinx.coroutines.launch
 
 class ReaderActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val reference = intent.getBooleanExtra("reference", false)
-        setContent { Reader(reference) }
+        val effect = when (intent.getStringExtra("transition")) {
+            "shader" -> DemoBlend()
+            "fade" -> Transition.Fade
+            else -> Transition.Slide
+        }
+        setContent { Reader(reference, effect) }
     }
 }
 
@@ -39,10 +46,11 @@ private val paragraphs = listOf(
 )
 
 @Composable
-private fun Reader(reference: Boolean) {
-    val state = rememberContentState()
-    var referencePage by remember { mutableIntStateOf(0) }
-    val currentPage = if (reference) referencePage else state.currentPage
+private fun Reader(reference: Boolean, effect: Transition) {
+    var ordinary by remember { mutableStateOf(reference) }
+    var currentPage by remember { mutableIntStateOf(0) }
+    val scope = rememberCoroutineScope()
+    val motion = remember(effect) { ResidentMotion(effect) { ordinary = true } }
     var night by remember { mutableStateOf(false) }
     val paper = if (night) Ink else Paper
     CompositionLocalProvider(LocalInk provides if (night) Paper else Ink) {
@@ -52,19 +60,21 @@ private fun Reader(reference: Boolean) {
                 Label("0${currentPage + 1}  /  04")
             }
             val bounds = Modifier.weight(1f).fillMaxWidth()
-            if (reference) {
+            if (ordinary) {
                 Box(bounds) { Leaf(currentPage, paper) }
             } else {
-                ContentViewport(titles.size, bounds, state) { page -> Leaf(page, paper) }
+                ResidentViewport(currentPage, titles.size, motion, bounds) { page -> Leaf(page, paper) }
             }
             Row(Modifier.fillMaxWidth().height(72.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf("Previous", if (night) "Day" else "Night", "Next").forEachIndexed { i, title ->
-                    Box(Modifier.weight(1f).fillMaxHeight().clickable(enabled = reference || state.isReady) {
+                    Box(Modifier.weight(1f).fillMaxHeight().clickable {
                         if (i == 1) night = !night
                         else {
                             val target = currentPage + i - 1
-                            if (reference) referencePage = target.coerceIn(titles.indices)
-                            else state.goTo(target, 400)
+                            if (target in titles.indices) scope.launch {
+                                if (!ordinary) motion.animateTo(target, 400)
+                                currentPage = target
+                            }
                         }
                     }, contentAlignment = Alignment.Center) { Label(title) }
                 }

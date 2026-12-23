@@ -5,6 +5,7 @@ plugins {
 android {
     namespace = "io.github.fpqc.composecontent.sample"
     compileSdk = 37
+    compileSdkMinor = providers.gradleProperty("composeSdkMinor").orNull?.toInt() ?: 0
     defaultConfig {
         applicationId = "io.github.fpqc.composecontent.sample"
         minSdk = 35
