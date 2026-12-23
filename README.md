@@ -1,8 +1,10 @@
 # Compose Content
 
-An experimental Android library for turning pages written in Jetpack Compose resulting from our experiments in [TurnLab](https://github.com/fpqc/doxa/blob/Doxa/turnlab/README.md). 
+Compose Content is an experimental Android library that **separates content preparation from presentation**. Write each page as an ordinary Jetpack Compose function. The default **RetainedPager** keeps prepared pages in composition and moves their graphics layers without asking Compose to recompose or lay out the pages on every frame.
 
-Write each page as a regular composable and let **RetainedPager** handle movement.
+In an ebook reader, Compose can prepare the next page while you read the current one. If a read-aloud highlight moves onto that page before you turn to it, Compose can update the highlight offscreen. The page stays live while it waits.
+
+The same approach fits slide decks, sheet music, comics, and document viewers. Choose a viewport that keeps either neighboring pages or the whole document ready. Compose Content grew out of [TurnLab](https://github.com/fpqc/doxa/blob/Doxa/turnlab/README.md), Doxa’s Android page-turn benchmark.
 
 **Android 15+ · Kotlin · [Apache 2.0](LICENSE)**
 
@@ -10,9 +12,9 @@ Write each page as a regular composable and let **RetainedPager** handle movemen
 
 ![Stock Pager moves a lazy layout, RetainedPager moves graphics layers, a View redraws in the app window, and the experimental strip moves surfaces through SurfaceControl.](docs/motion.svg)
 
-**Why the graphics layer matters.** Compose still owns everything above it, including text layout, selection, and annotations. RetainedPager moves the page at draw time, so a slide can skip repeated measurement and placement. A curl effect on the same layer bends the text and its saved highlights together.
+Compose still handles text layout, selection, and annotations. Apply a curl effect to the page layer and the text and its saved highlights bend together.
 
-The [experimental SurfaceControl strip](docs/compositor.md#turnlab-measurements) can move prepared pages without redrawing the app window. In [TurnLab](https://github.com/fpqc/doxa/blob/Doxa/turnlab/README.md), Doxa’s Android page-turn benchmark, the strip started moving frozen pages sooner than a standard Android View.
+The [experimental SurfaceControl strip](docs/compositor.md#turnlab-measurements) can move prepared pages without redrawing the app window. In TurnLab, the strip started moving frozen pages sooner than a standard Android View.
 
 ## Run the sample
 
