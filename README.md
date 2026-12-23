@@ -1,6 +1,8 @@
 # Compose Content
 
-An experimental Android library for turning pages written in Jetpack Compose. Write each page as a regular composable and let **RetainedPager** handle movement.
+An experimental Android library for turning pages written in Jetpack Compose resulting from our experiments in [TurnLab](https://github.com/fpqc/doxa/blob/Doxa/turnlab/README.md). 
+
+Write each page as a regular composable and let **RetainedPager** handle movement.
 
 **Android 15+ · Kotlin · [Apache 2.0](LICENSE)**
 
