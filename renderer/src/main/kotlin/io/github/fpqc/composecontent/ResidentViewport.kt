@@ -19,6 +19,17 @@ internal fun residentPages(center: Int, count: Int): IntArray {
     return pages
 }
 
+internal interface MotionHost {
+    fun progress(value: Float)
+    fun position(page: Double)
+    fun dragBy(pixels: Float)
+    fun target(velocity: Float): Int
+    suspend fun animateTo(page: Int, millis: Int): Boolean
+    fun reset()
+}
+
+enum class Backend { Retained, ExperimentalCompositor }
+
 /** Main thread only. The caller owns the logical page and commits after animateTo returns true. */
 class ResidentMotion(
     internal val transition: Transition = Transition.Slide,
@@ -40,7 +51,23 @@ class ResidentMotion(
         return destination.takeIf { animateTo(it, millis) }
     }
 
-    internal var host: ResidentHost? = null
+    internal var host: MotionHost? = null
+    var backend = if (transition is Transition.Shader) Backend.ExperimentalCompositor else Backend.Retained
+        private set
+
+    constructor(backend: Backend, transition: Transition = Transition.Slide, onFailure: (String) -> Unit = {}) :
+        this(transition, onFailure) {
+        require(backend != Backend.Retained || transition !is Transition.Shader)
+        require(backend != Backend.ExperimentalCompositor || transition != Transition.Stack)
+        this.backend = backend
+    }
+
+    /** Read from a graphicsLayer block for Stack effects. Positive offsets are later pages. */
+    internal var stack by mutableStateOf<StackFrame?>(null)
+    fun pageOffset(index: Int): Float = stack?.offset(index) ?: 0f
+    val backward get() = stack?.let { it.delta < 0f } ?: false
+    val dragging get() = stack?.dragging ?: false
+
     /** Absolute logical position in page units. The host commits nearest-page changes separately. */
     fun position(page: Double) { host?.position(page) }
     fun dragBy(pixels: Float) { host?.dragBy(pixels) }
@@ -49,7 +76,7 @@ class ResidentMotion(
     fun reset() { host?.reset() }
 }
 
-/** One live input tree and two adjacent trees, all recorded independently. API 35+. */
+/** The current page and its available neighbors, keyed by page index. API 35+. */
 @Composable
 fun ResidentViewport(
     currentPage: Int,
@@ -63,6 +90,12 @@ fun ResidentViewport(
     background: Int = android.graphics.Color.BLACK,
     page: @Composable (Int) -> Unit,
 ) {
+    require(currentPage in 0 until pageCount && gapPixels >= 0f)
+    if (motion.backend == Backend.Retained) {
+        RetainedViewport(currentPage, pageCount, motion, modifier, reverse, overview,
+            gapPixels, durationMillis, background, page = page)
+        return
+    }
     val parent = rememberCompositionContext()
     val content = rememberUpdatedState(page)
     key(motion) {
@@ -83,7 +116,7 @@ internal class ResidentHost(
     private val motion: ResidentMotion,
     parent: CompositionContext,
     content: State<@Composable (Int) -> Unit>,
-) : FrameLayout(context), SurfaceHolder.Callback, ViewTreeObserver.OnPreDrawListener {
+) : FrameLayout(context), MotionHost, SurfaceHolder.Callback, ViewTreeObserver.OnPreDrawListener {
     private val output = SurfaceView(context)
     private val ids = List(3) { mutableIntStateOf(-1) }
     private var center = -1
@@ -156,7 +189,7 @@ internal class ResidentHost(
             gap * fraction), delta)
     }
 
-    fun position(page: Double) {
+    override fun position(page: Double) {
         if (!overview || !page.isFinite()) return
         val target = page.coerceIn(0.0, (total - 1).toDouble())
         val next = kotlin.math.floor(target + .5).toInt()
@@ -317,19 +350,19 @@ internal class ResidentHost(
     private fun ready(page: Int) = page >= 0 && ids[page % 3].intValue == page &&
         strip?.available(page % 3) == true
 
-    fun reset() {
+    override fun reset() {
         cancelDrag()
         generation++
         offset = 0f
         guard { strip?.reset() }
     }
 
-    fun dragBy(pixels: Float) {
+    override fun dragBy(pixels: Float) {
         if (width == 0 || !ready(center)) return
         progress(offset - pixels * direction / width)
     }
 
-    fun progress(value: Float) {
+    override fun progress(value: Float) {
         if (!ready(center)) return
         generation++
         val next = value.coerceIn(-1f, 1f)
@@ -340,12 +373,12 @@ internal class ResidentHost(
         } else present(System.nanoTime(), true)
     }
 
-    fun target(velocity: Float): Int {
+    override fun target(velocity: Float): Int {
         val delta = settleDelta(offset, -velocity * direction / width.coerceAtLeast(1))
         return if (ready(center + delta)) center + delta else center
     }
 
-    suspend fun animateTo(page: Int, millis: Int): Boolean {
+    override suspend fun animateTo(page: Int, millis: Int): Boolean {
         if (overview) {
             position = null
             project()

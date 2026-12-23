@@ -1,6 +1,7 @@
 package io.github.fpqc.composecontent
 
 import android.content.Context
+import kotlinx.coroutines.launch
 import android.graphics.Canvas
 import android.view.Choreographer
 import android.view.View
@@ -25,7 +26,7 @@ class ContentState(initialPage: Int = 0) {
         private set
     var isReady by mutableStateOf(false)
         private set
-    internal var owner: PageHost? = null
+    internal var owner: NavigationHost? = null
         private set
 
     /** Return false if the strip isn't ready or the requested page isn't resident. */
@@ -34,14 +35,14 @@ class ContentState(initialPage: Int = 0) {
         return owner?.navigate(page, durationMillis) ?: false
     }
 
-    internal fun bind(host: PageHost, count: Int) {
+    internal fun bind(host: NavigationHost, count: Int) {
         check(owner == null) { "A ContentState belongs to one viewport" }
         owner = host
         currentPage = currentPage.coerceAtMost(count - 1)
         isReady = true
     }
 
-    internal fun unbind(host: PageHost) {
+    internal fun unbind(host: NavigationHost) {
         if (owner === host) {
             owner = null
             isReady = false
@@ -51,13 +52,43 @@ class ContentState(initialPage: Int = 0) {
     internal fun settle(page: Int) { currentPage = page }
 }
 
-/**
- * A rectangular, untransformed viewport of resident Compose pages.
- * Each page gets its own composition linked to the caller's composition context.
- * Keep controls outside this rectangle. Only the pixels of page content are exported.
- */
+/** Small documents keep every page resident so goTo can animate across arbitrary distances. */
 @Composable
 fun ContentViewport(
+    pageCount: Int,
+    modifier: Modifier = Modifier,
+    state: ContentState = rememberContentState(),
+    page: @Composable (index: Int) -> Unit,
+) {
+    require(pageCount > 0)
+    key(state, pageCount) {
+        val motion = remember { ResidentMotion() }
+        val scope = rememberCoroutineScope()
+        val owner = remember {
+            object : NavigationHost {
+                var job: kotlinx.coroutines.Job? = null
+                override fun navigate(page: Int, duration: Int): Boolean {
+                    if (page !in 0 until pageCount) return false
+                    job?.cancel()
+                    job = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                        if (motion.animateTo(page, duration)) state.settle(page)
+                    }
+                    return true
+                }
+            }
+        }
+        RetainedViewport(state.currentPage.coerceAtMost(pageCount - 1), pageCount, motion, modifier,
+            false, false, 0f, 0, android.graphics.Color.TRANSPARENT, all = true, page = page)
+        DisposableEffect(owner) {
+            state.bind(owner, pageCount)
+            onDispose { owner.job?.cancel(); state.unbind(owner) }
+        }
+    }
+}
+
+/** Original all-pages surface implementation for compositor experiments. */
+@Composable
+fun ExperimentalCompositorViewport(
     pageCount: Int,
     modifier: Modifier = Modifier,
     state: ContentState = rememberContentState(),
@@ -76,13 +107,17 @@ fun ContentViewport(
     }
 }
 
+internal fun interface NavigationHost {
+    fun navigate(page: Int, duration: Int): Boolean
+}
+
 internal class PageHost(
     context: Context,
     private val state: ContentState,
     count: Int,
     parent: CompositionContext,
     page: State<@Composable (Int) -> Unit>,
-) : FrameLayout(context), ViewTreeObserver.OnPreDrawListener {
+) : FrameLayout(context), NavigationHost, ViewTreeObserver.OnPreDrawListener {
     private var surface: SurfaceStrip? = null
     private val clock = Choreographer.getInstance()
     private var animation: Choreographer.FrameCallback? = null
@@ -145,7 +180,7 @@ internal class PageHost(
         return true
     }
 
-    internal fun navigate(page: Int, duration: Int): Boolean {
+    override fun navigate(page: Int, duration: Int): Boolean {
         if (page !in 0 until childCount) return false
         val strip = surface ?: return false
         animation?.let(clock::removeFrameCallback)

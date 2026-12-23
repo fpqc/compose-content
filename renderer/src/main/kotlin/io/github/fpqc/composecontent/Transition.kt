@@ -4,9 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import kotlin.math.roundToInt
 
-/** A compositor operation or a GPU recording. Bitmaps and canvas are borrowed only during draw. */
+/** Retained layer effects or experimental compositor transitions. Bitmaps and canvas are borrowed only during draw. */
 sealed interface Transition {
     data object Slide : Transition
+    /** Overlap the turning pair with the lower page on top. Supply effects on Compose layers. */
+    data object Stack : Transition
     data object Fade : Transition
     fun interface Shader : Transition {
         fun draw(canvas: Canvas, outgoing: Bitmap, incoming: Bitmap, frame: TurnFrame)
@@ -26,6 +28,7 @@ data class TurnFrame(
 
 internal enum class Route { STRIP, ALPHA, RENDER }
 internal val Transition.route: Route get() = when (this) {
+    Transition.Stack -> error("Stack requires retained Compose layers")
     Transition.Slide -> Route.STRIP
     Transition.Fade -> Route.ALPHA
     is Transition.Shader -> Route.RENDER
