@@ -17,6 +17,7 @@ internal class SurfaceStrip(
     val height: Int,
     count: Int,
     parent: SurfaceControl? = null,
+    private val failure: (String) -> Unit = { android.util.Log.e("ComposeContent", it) },
     private val ready: () -> Unit,
 ) : AutoCloseable {
     private val clip = SurfaceControl.Builder().setName("ContentViewport").build()
@@ -29,6 +30,49 @@ internal class SurfaceStrip(
     private val work = PageWork(count)
     private var closed = false
     private var initialized = false
+    private var shader: ShaderFrames? = null
+    private var fading = false
+    private var layout = IntArray(count) { it }
+    private var lastIncoming = -1
+
+    private fun restore() {
+        if (fading) {
+            pages.forEachIndexed { index, page ->
+                tx.setPosition(page.layer, layout[index] * width.toFloat(), 0f)
+                    .setAlpha(page.layer, 1f).setLayer(page.layer, 0)
+            }
+            fading = false
+        }
+        shader?.hide(tx)
+        lastIncoming = -1
+    }
+
+    fun transition(effect: Transition, from: Int, to: Int, frame: TurnFrame, deadline: Long) {
+        if (lastIncoming != to && lastIncoming >= 0) restore()
+        lastIncoming = to
+        val distance = width * layout[to]
+        when (effect.route) {
+            Route.STRIP -> move((frame.progress * distance).toInt())
+            Route.ALPHA -> {
+                fading = true
+                tx.setLayer(pages[from].layer, 1)
+                    .setPosition(pages[to].layer, 0f, 0f)
+                    .setLayer(pages[to].layer, 2)
+                    .setAlpha(pages[to].layer, frame.progress).apply()
+            }
+            Route.RENDER -> {
+                val output = shader ?: ShaderFrames(host, clip, width, height, failure).also { shader = it }
+                tx.apply()
+                output.render(effect as Transition.Shader, checkNotNull(pages[from].pixels),
+                    checkNotNull(pages[to].pixels), frame, deadline)
+            }
+        }
+    }
+
+    fun reset() {
+        restore()
+        move(0)
+    }
 
     private inner class Page(index: Int) {
         val layer = SurfaceControl.Builder().setParent(strip).setName("ContentPage$index").build()
@@ -71,6 +115,8 @@ internal class SurfaceStrip(
     fun available(slot: Int) = published[slot]
 
     fun arrange(offsets: IntArray, changed: BooleanArray) {
+        restore()
+        layout = offsets
         pages.forEachIndexed { i, page ->
             if (changed[i]) {
                 epochs[i]++
@@ -90,49 +136,66 @@ internal class SurfaceStrip(
     fun record(index: Int, view: View) {
         val page = pages[index]
         if (view.isLayoutRequested || !work.begin(index)) return
-        val epoch = epochs[index]
-        val node = RenderNode("Page$index")
-        node.setPosition(0, 0, width, height)
-        val canvas: Canvas = node.beginRecording()
-        try { view.draw(canvas) } finally { node.endRecording() }
-        val buffer = HardwareBuffer.create(width, height, HardwareBuffer.RGBA_8888, 1,
-            HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or
-                HardwareBuffer.USAGE_COMPOSER_OVERLAY)
-        val renderer = HardwareBufferRenderer(buffer)
-        renderer.setContentRoot(node)
-        val main = host.context.mainExecutor
-        renderer.obtainRenderRequest().draw(worker) { result ->
-            val ok = result.fence.use { !it.isValid || it.await(Duration.ofSeconds(3)) }
-            main.execute {
-                // The callback may run before the main thread returns from HWUI's
-                // native draw call. Only destroy the RenderProxy on that same thread.
-                renderer.close()
-                val again = work.finish(index)
-                if (closed && work.idle) worker.shutdown()
-                if (closed || epoch != epochs[index] || !ok || result.status != 0) {
-                    buffer.close()
-                    if (!closed && again) host.invalidate()
-                    check(closed || (ok && result.status == 0)) { "Page rendering failed" }
-                } else {
-                    val previous = page.pixels
-                    published[index] = true
-                    tx.setBuffer(page.layer, buffer).setVisibility(page.layer, true).apply()
-                    page.pixels = buffer
-                    previous?.close()
-                    if (!initialized && work.ready && published.all { it }) {
-                        initialized = true
-                        ready()
-                        show(host.isShown)
+        var allocated: HardwareBuffer? = null
+        var target: HardwareBufferRenderer? = null
+        try {
+            val epoch = epochs[index]
+            val node = RenderNode("Page$index")
+            node.setPosition(0, 0, width, height)
+            val canvas: Canvas = node.beginRecording()
+            try { view.draw(canvas) } finally { node.endRecording() }
+            val buffer = HardwareBuffer.create(width, height, HardwareBuffer.RGBA_8888, 1,
+                HardwareBuffer.USAGE_GPU_COLOR_OUTPUT or HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or
+                    HardwareBuffer.USAGE_COMPOSER_OVERLAY)
+            allocated = buffer
+            val renderer = HardwareBufferRenderer(buffer)
+            target = renderer
+            renderer.setContentRoot(node)
+            val main = host.context.mainExecutor
+            renderer.obtainRenderRequest().draw(worker) { result ->
+                val ok = runCatching { result.fence.use { !it.isValid || it.await(Duration.ofSeconds(1)) } }.getOrDefault(false)
+                main.execute {
+                    // The callback may run before the main thread returns from HWUI's
+                    // native draw call. Only destroy the RenderProxy on that same thread.
+                    renderer.close()
+                    val again = work.finish(index)
+                    if (closed && work.idle) worker.shutdown()
+                    if (closed || epoch != epochs[index] || !ok || result.status != 0) {
+                        buffer.close()
+                        if (!closed && again) host.invalidate()
+                        if (!closed && (!ok || result.status != 0)) failure("Page draw failed or GPU fence timed out")
+                    } else {
+                        try {
+                            val previous = page.pixels
+                            published[index] = true
+                            tx.setBuffer(page.layer, buffer).setVisibility(page.layer, true).apply()
+                            page.pixels = buffer
+                            previous?.close()
+                            if (!initialized && work.ready && published.all { it }) {
+                                initialized = true
+                                ready()
+                                show(host.isShown)
+                            }
+                            if (again) host.invalidate()
+                        } catch (e: RuntimeException) {
+                            if (page.pixels !== buffer) buffer.close()
+                            failure("Page publication failed: $e")
+                        }
                     }
-                    if (again) host.invalidate()
                 }
             }
+        } catch (e: Throwable) {
+            target?.close()
+            allocated?.close()
+            work.finish(index)
+            throw e
         }
     }
 
     override fun close() {
         if (closed) return
         closed = true
+        shader?.close()
         tx.reparent(clip, null).apply()
         tx.close()
         pages.forEach { it.layer.release(); it.pixels?.close() }

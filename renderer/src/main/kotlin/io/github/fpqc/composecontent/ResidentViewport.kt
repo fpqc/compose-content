@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.math.roundToInt
 
 internal fun residentPages(center: Int, count: Int): IntArray {
     require(center in 0 until count)
@@ -21,7 +20,26 @@ internal fun residentPages(center: Int, count: Int): IntArray {
 }
 
 /** Main thread only. The caller owns the logical page and commits after animateTo returns true. */
-class ResidentMotion {
+class ResidentMotion(
+    internal val transition: Transition = Transition.Slide,
+    private val onFailure: (String) -> Unit = {},
+) {
+    var fallbackCount = 0
+        private set
+    internal fun fail(reason: String) {
+        if (fallbackCount != 0) return
+        fallbackCount++
+        android.util.Log.e("ComposeContent", "Fallback #$fallbackCount: $reason")
+        onFailure(reason)
+    }
+
+    /** Signed logical progress in [-1, 1]. Positive advances the document. */
+    fun progress(value: Float) { host?.progress(value) }
+    suspend fun release(velocityPixelsPerSecond: Float, millis: Int): Int? {
+        val destination = target(velocityPixelsPerSecond) ?: return null
+        return destination.takeIf { animateTo(it, millis) }
+    }
+
     internal var host: ResidentHost? = null
     fun dragBy(pixels: Float) { host?.dragBy(pixels) }
     fun target(velocity: Float): Int? = host?.target(velocity)
@@ -66,6 +84,39 @@ internal class ResidentHost(
     private var offset = 0f
     private var generation = 0
     private val clock = Choreographer.getInstance()
+    private var scheduled = false
+    private val dragFrame = Choreographer.FrameCallback { time ->
+        scheduled = false
+        present(time, true)
+    }
+
+    private fun cancelDrag() {
+        if (scheduled) clock.removeFrameCallback(dragFrame)
+        scheduled = false
+    }
+
+    private inline fun guard(block: () -> Unit) {
+        if (motion.fallbackCount > 0) return
+        try {
+            block()
+        } catch (e: Throwable) {
+            if (e !is RuntimeException && e !is OutOfMemoryError && e !is LinkageError) throw e
+            motion.fail("Resident viewport: $e")
+        }
+    }
+
+    private fun present(time: Long, dragging: Boolean) = guard {
+        val current = strip ?: return@guard
+        if (offset == 0f) {
+            current.reset()
+        } else {
+            val neighbor = center + if (offset > 0) 1 else -1
+            if (!ready(neighbor)) return@guard
+            val period = (1e9 / (display?.refreshRate ?: 60f).coerceAtLeast(1f)).toLong()
+            current.transition(motion.transition, center % 3, neighbor % 3,
+                TurnFrame(kotlin.math.abs(offset), offset < 0, direction < 0, dragging), time + period)
+        }
+    }
 
     init {
         output.holder.setFormat(PixelFormat.TRANSLUCENT)
@@ -87,16 +138,19 @@ internal class ResidentHost(
         val sign = if (reverse) -1 else 1
         val changed = BooleanArray(3) { next[it] != ids[it].intValue }
         if (page == center && sign == direction && changed.none { it }) return
+        cancelDrag()
         generation++
         offset = 0f
         center = page
         direction = sign
         next.forEachIndexed { i, index ->
             ids[i].intValue = index
+            // Keep noncurrent trees out of Android hit testing. Their local draw coordinates stay fixed.
+            getChildAt(i + 1).translationX = if (index == page) 0f else 2f * resources.displayMetrics.widthPixels
             getChildAt(i + 1).importantForAccessibility =
                 if (index == page) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        strip?.arrange(offsets(), changed)
+        guard { strip?.arrange(offsets(), changed) }
         invalidate()
     }
 
@@ -123,14 +177,16 @@ internal class ResidentHost(
     }
 
     private fun closeStrip() {
+        cancelDrag()
         generation++
         offset = 0f
-        strip?.close()
+        val old = strip
         strip = null
+        try { old?.close() } catch (e: RuntimeException) { motion.fail("Surface cleanup: $e") }
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) { active = true }
-    override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) = guard {
         closeStrip()
         // Publish a transparent backing frame for the SurfaceView and its child layers.
         holder.lockCanvas()?.let { canvas ->
@@ -147,9 +203,6 @@ internal class ResidentHost(
     override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean =
         child === output && super.drawChild(canvas, child, drawingTime)
 
-    override fun dispatchTouchEvent(event: MotionEvent): Boolean =
-        center >= 0 && getChildAt(center % 3 + 1).dispatchTouchEvent(event)
-
     override fun onDescendantInvalidated(child: View, target: View) {
         val i = indexOfChild(child) - 1
         if (i >= 0) strip?.dirty(i)
@@ -158,13 +211,15 @@ internal class ResidentHost(
 
     override fun onPreDraw(): Boolean {
         if (!active || !isShown || width <= 0 || height <= 0 || center < 0) return true
-        if (strip?.width != width || strip?.height != height) {
-            closeStrip()
-            strip = SurfaceStrip(this, width, height, 3, output.surfaceControl) {}.also {
-                it.arrange(offsets(), BooleanArray(3))
+        guard {
+            if (strip?.width != width || strip?.height != height) {
+                closeStrip()
+                strip = SurfaceStrip(this, width, height, 3, output.surfaceControl, motion::fail) {}.also {
+                    it.arrange(offsets(), BooleanArray(3))
+                }
             }
+            repeat(3) { strip?.record(it, getChildAt(it + 1)) }
         }
-        repeat(3) { strip?.record(it, getChildAt(it + 1)) }
         return true
     }
 
@@ -172,26 +227,36 @@ internal class ResidentHost(
         strip?.available(page % 3) == true
 
     fun reset() {
+        cancelDrag()
         generation++
         offset = 0f
-        strip?.move(0)
+        guard { strip?.reset() }
     }
 
     fun dragBy(pixels: Float) {
         if (width == 0 || !ready(center)) return
+        progress(offset - pixels * direction / width)
+    }
+
+    fun progress(value: Float) {
+        if (!ready(center)) return
         generation++
-        val next = (offset - pixels * direction / width).coerceIn(-1f, 1f)
+        val next = value.coerceIn(-1f, 1f)
         offset = if (ready(center + if (next > 0) 1 else -1)) next else 0f
-        strip?.move((offset * width * direction).roundToInt())
+        if (motion.transition.route == Route.RENDER) {
+            if (!scheduled) clock.postFrameCallback(dragFrame)
+            scheduled = true
+        } else present(System.nanoTime(), true)
     }
 
     fun target(velocity: Float): Int {
-        val delta = (offset - velocity * direction * .18f / width.coerceAtLeast(1)).roundToInt().coerceIn(-1, 1)
+        val delta = settleDelta(offset, -velocity * direction / width.coerceAtLeast(1))
         return if (ready(center + delta)) center + delta else center
     }
 
     suspend fun animateTo(page: Int, millis: Int): Boolean {
         if (!ready(page) || !ready(center)) return false
+        cancelDrag()
         val token = ++generation
         val start = System.nanoTime()
         val from = offset
@@ -199,17 +264,20 @@ internal class ResidentHost(
         var finished = false
         try {
             do {
+                var frameTime = System.nanoTime()
                 val t = if (span <= 0 || from == (page - center).toFloat()) 1f else {
                     val time = suspendCancellableCoroutine<Long> { continuation ->
                         val tick = Choreographer.FrameCallback { continuation.resumeWith(Result.success(it)) }
                         continuation.invokeOnCancellation { clock.removeFrameCallback(tick) }
                         clock.postFrameCallback(tick)
                     }
+                    frameTime = time
                     ((time - start) / span).coerceIn(0f, 1f)
                 }
                 if (token != generation) throw kotlinx.coroutines.CancellationException("Viewport changed")
                 offset = from + (page - center - from) * FastOutSlowInEasing.transform(t)
-                strip?.move((offset * width * direction).roundToInt())
+                if (t < 1f || page == center || motion.transition.route != Route.RENDER) present(frameTime, false)
+                if (motion.fallbackCount > 0) return false
             } while (t < 1f)
             finished = true
             return true
