@@ -8,7 +8,7 @@ This alternate backend presents hardware buffers through Android surfaces. It re
 
 RetainedPager avoids laying out the page again during a slide. The app still submits a window frame to move it. With prepared page buffers, a single `SurfaceControl` transaction can reposition the whole strip, including both sides of a page boundary. The app can leave the page pixels and the rest of the window alone.
 
-That makes the strip interesting for rapid paging through already prepared content. In TurnLab’s clock-matched animated test, the strip showed motion **9.13 ms earlier** than the View control, about one refresh at 120 Hz. The timing trace also showed more long gaps between compositor targets. Earlier movement alone doesn’t establish smoother scrolling.
+That makes the strip interesting for rapid paging through already prepared content. In a clock-matched animation test in [TurnLab](https://github.com/fpqc/doxa/blob/Doxa/turnlab/README.md), Doxa’s Android page-turn benchmark, the strip showed motion **9.13 ms earlier** than the View control, about one refresh at 120 Hz. The timing trace also showed more long gaps between compositor targets. Earlier movement alone doesn’t establish smoother scrolling.
 
 ### TurnLab measurements
 

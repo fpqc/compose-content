@@ -10,7 +10,7 @@ An experimental Android library for turning pages written in Jetpack Compose. Wr
 
 **Why the graphics layer matters.** Compose still owns everything above it, including text layout, selection, and annotations. RetainedPager moves the page at draw time, so a slide can skip repeated measurement and placement. A curl effect on the same layer bends the text and its saved highlights together.
 
-The [experimental SurfaceControl strip](docs/compositor.md#turnlab-measurements) can move prepared pages without redrawing the app window. TurnLab measured earlier motion with frozen pages.
+The [experimental SurfaceControl strip](docs/compositor.md#turnlab-measurements) can move prepared pages without redrawing the app window. In [TurnLab](https://github.com/fpqc/doxa/blob/Doxa/turnlab/README.md), Doxa’s Android page-turn benchmark, the strip started moving frozen pages sooner than a standard Android View.
 
 ## Run the sample
 
