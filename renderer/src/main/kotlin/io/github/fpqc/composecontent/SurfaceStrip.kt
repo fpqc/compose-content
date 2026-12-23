@@ -130,6 +130,14 @@ internal class SurfaceStrip(
     // Reposition and recycle slots atomically. Never publish a late frame for a previous key.
     private val epochs = IntArray(count)
     private val published = BooleanArray(count)
+    private var obsoleteWrites = 0L
+
+    fun sample(slot: Int): Residency {
+        val count = pages.count { it.pixels != null }
+        return Residency(count, count * width.toLong() * height * 4,
+            slot in pages.indices && published[slot] && work.current(slot), obsoleteWrites)
+    }
+
     fun available(slot: Int) = published[slot]
 
     fun arrange(offsets: IntArray, changed: BooleanArray, displacement: Float = 0f) {
@@ -180,6 +188,7 @@ internal class SurfaceStrip(
                     renderer.close()
                     val again = work.finish(index)
                     if (closed && work.idle) worker.shutdown()
+                    if (!closed && epoch != epochs[index]) obsoleteWrites++
                     if (closed || epoch != epochs[index] || !ok || result.status != 0) {
                         buffer.close()
                         if (!closed && again) host.invalidate()

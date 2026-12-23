@@ -10,6 +10,8 @@ internal class PageWork(count: Int) {
     val ready get() = missing == 0
     val idle get() = inFlight == 0
 
+    fun current(index: Int) = resident[index] && !dirty[index] && !busy[index]
+
     fun invalidate(index: Int) { dirty[index] = true }
 
     fun begin(index: Int): Boolean {

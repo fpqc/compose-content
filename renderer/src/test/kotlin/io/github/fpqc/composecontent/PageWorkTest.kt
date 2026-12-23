@@ -5,6 +5,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PageWorkTest {
+    @Test fun preparedRequiresCleanCompletedPixels() {
+        val work = PageWork(1)
+        assertFalse(work.current(0))
+        work.begin(0)
+        assertFalse(work.current(0))
+        work.finish(0)
+        assertTrue(work.current(0))
+        work.invalidate(0)
+        assertFalse(work.current(0))
+        work.begin(0)
+        work.invalidate(0)
+        work.finish(0)
+        assertFalse(work.current(0))
+    }
+
     @Test fun publicationWaitsForEveryPageEvenWithRepeatedWrites() {
         val work = PageWork(2)
         assertTrue(work.begin(1))

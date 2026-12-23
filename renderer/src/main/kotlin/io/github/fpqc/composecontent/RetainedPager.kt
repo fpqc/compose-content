@@ -155,6 +155,8 @@ private class RetainedPager(private val motion: ResidentMotion, private val all:
 
     private fun resident(page: Int) = page in 0 until count && (all || abs(page - center) <= 1)
 
+    override fun sample(page: Int) = Residency(0, 0L, width > 0 && page in nodes, 0L)
+
     override fun position(page: Double) {
         if (!overview || !page.isFinite()) return
         val next = page.coerceIn(0.0, count - 1.0)

@@ -19,6 +19,15 @@ internal fun residentPages(center: Int, count: Int): IntArray {
     return pages
 }
 
+/** Snapshot of retained page buffers. Payload excludes stride padding, in-flight writes and shader scratch. */
+data class Residency(
+    val buffers: Int,
+    val rgbaBytes: Long,
+    val prepared: Boolean,
+    /** Rejected writes to recycled slots since this surface was created. */
+    val obsoleteWrites: Long,
+)
+
 internal interface MotionHost {
     fun progress(value: Float)
     fun position(page: Double)
@@ -26,6 +35,7 @@ internal interface MotionHost {
     fun target(velocity: Float): Int
     suspend fun animateTo(page: Int, millis: Int): Boolean
     fun reset()
+    fun sample(page: Int): Residency?
 }
 
 enum class Backend { Retained, ExperimentalCompositor }
@@ -50,6 +60,9 @@ class ResidentMotion(
         val destination = target(velocityPixelsPerSecond) ?: return null
         return destination.takeIf { animateTo(it, millis) }
     }
+
+    /** Sample on demand, without subscribing to invalidations or publishing Compose state. */
+    fun sample(page: Int): Residency? = host?.sample(page)
 
     internal var host: MotionHost? = null
     var backend = if (transition is Transition.Shader) Backend.ExperimentalCompositor else Backend.Retained
@@ -346,6 +359,8 @@ internal class ResidentHost(
         }
         return true
     }
+
+    override fun sample(page: Int) = strip?.sample(if (ready(page)) page % 3 else -1)
 
     private fun ready(page: Int) = page >= 0 && ids[page % 3].intValue == page &&
         strip?.available(page % 3) == true
