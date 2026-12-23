@@ -1,4 +1,4 @@
-package dev.contentcompose
+package io.github.fpqc.composecontent
 
 import android.content.Context
 import android.graphics.Canvas

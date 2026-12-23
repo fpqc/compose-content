@@ -3,10 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
-    namespace = "dev.contentcompose.sample"
+    namespace = "io.github.fpqc.composecontent.sample"
     compileSdk = 37
     defaultConfig {
-        applicationId = "dev.contentcompose.sample"
+        applicationId = "io.github.fpqc.composecontent.sample"
         minSdk = 35
         targetSdk = 36
     }

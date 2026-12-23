@@ -1,4 +1,4 @@
-package dev.contentcompose.sample
+package io.github.fpqc.composecontent.sample
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -16,8 +16,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.contentcompose.ContentViewport
-import dev.contentcompose.rememberContentState
+import io.github.fpqc.composecontent.ContentViewport
+import io.github.fpqc.composecontent.rememberContentState
 
 class ReaderActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,7 +48,7 @@ private fun Reader(reference: Boolean) {
     CompositionLocalProvider(LocalInk provides if (night) Paper else Ink) {
         Column(Modifier.fillMaxSize().background(paper).systemBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(22.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Label("CONTENT COMPOSE")
+                Label("COMPOSE CONTENT")
                 Label("0${currentPage + 1}  /  04")
             }
             val bounds = Modifier.weight(1f).fillMaxWidth()

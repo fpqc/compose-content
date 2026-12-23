@@ -1,4 +1,4 @@
-package dev.contentcompose
+package io.github.fpqc.composecontent
 
 import org.junit.Assert.*
 import org.junit.Test

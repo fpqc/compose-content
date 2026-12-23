@@ -1,4 +1,4 @@
-package dev.contentcompose
+package io.github.fpqc.composecontent
 
 import android.graphics.Canvas
 import android.graphics.HardwareBufferRenderer

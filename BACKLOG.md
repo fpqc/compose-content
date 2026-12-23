@@ -1,4 +1,4 @@
-# Content Compose backlog
+# Compose Content backlog
 
 In priority order
 

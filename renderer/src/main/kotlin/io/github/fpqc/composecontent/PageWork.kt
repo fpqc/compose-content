@@ -1,4 +1,4 @@
-package dev.contentcompose
+package io.github.fpqc.composecontent
 
 /** Main-thread bookkeeping for a bounded edition. One write in flight per page. */
 internal class PageWork(count: Int) {

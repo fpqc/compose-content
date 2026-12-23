@@ -1,4 +1,4 @@
-# Content Compose
+# Compose Content
 
 An experimental Android renderer for a small set of prepared pages. Write a page as a normal Compose function. Once the pages are ready, a turn moves their shared parent surface. Page content can still recompose and refresh independently.
 
@@ -7,6 +7,9 @@ An experimental Android renderer for a small set of prepared pages. Write a page
 The same page composable should work in an ordinary Compose layout and in ContentViewport without edits. Keep renderer-specific code at the viewport boundary. Both paths use the app's upstream Jetpack Compose dependencies. When adding support for a component, compare its settled output and response to state changes in both paths. Check the [current boundaries](#boundaries) before relying on interaction or accessibility behavior.
 
 ~~~kotlin
+import io.github.fpqc.composecontent.ContentViewport
+import io.github.fpqc.composecontent.rememberContentState
+
 @Composable
 fun Reader(pages: List<String>) {
     val state = rememberContentState()
@@ -30,7 +33,7 @@ fun Reader(pages: List<String>) {
 }
 ~~~
 
-Supply a nonempty list and a bounded viewport. The [sample reader](sample/src/main/kotlin/dev/contentcompose/sample/ReaderActivity.kt) is a complete example. It uses the same composable page function for four pages, passes paper color as an argument, and reads ink color from a CompositionLocal supplied above the viewport. Switch to Night and turn a page to check both current and offscreen content.
+Supply a nonempty list and a bounded viewport. The [sample reader](sample/src/main/kotlin/io/github/fpqc/composecontent/sample/ReaderActivity.kt) is a complete example. It uses the same composable page function for four pages, passes paper color as an argument, and reads ink color from a CompositionLocal supplied above the viewport. Switch to Night and turn a page to check both current and offscreen content.
 
 ## Build
 
@@ -44,9 +47,9 @@ Use gradlew.bat on Windows. The AAR is under renderer/build/outputs/aar. For loc
 
 ## What stays live
 
-[ContentViewport](renderer/src/main/kotlin/dev/contentcompose/ContentViewport.kt) links each page's ComposeView to the caller's composition context. Page functions can use ordinary Compose layouts, modifiers, text, remembered state, effects and composition locals. State reads and recomposition work through Compose. Pages remain composed offscreen, so effects also remain active. Page identity is positional. Changing the page count or replacing the controller recreates the host.
+[ContentViewport](renderer/src/main/kotlin/io/github/fpqc/composecontent/ContentViewport.kt) links each page's ComposeView to the caller's composition context. Page functions can use ordinary Compose layouts, modifiers, text, remembered state, effects and composition locals. State reads and recomposition work through Compose. Pages remain composed offscreen, so effects also remain active. Page identity is positional. Changing the page count or replacing the controller recreates the host.
 
-[SurfaceStrip](renderer/src/main/kotlin/dev/contentcompose/SurfaceStrip.kt) records dirty page trees into RenderNodes and asks HardwareBufferRenderer for immutable pixels. A worker waits for completion. The submitting thread closes the renderer, then replaces that page's buffer. [PageWork](renderer/src/main/kotlin/dev/contentcompose/PageWork.kt) keeps one render in flight per page and remembers newer invalidations. First publication waits for the full set. Later changes publish per page, so multi-page updates are not atomic.
+[SurfaceStrip](renderer/src/main/kotlin/io/github/fpqc/composecontent/SurfaceStrip.kt) records dirty page trees into RenderNodes and asks HardwareBufferRenderer for immutable pixels. A worker waits for completion. The submitting thread closes the renderer, then replaces that page's buffer. [PageWork](renderer/src/main/kotlin/io/github/fpqc/composecontent/PageWork.kt) keeps one render in flight per page and remembers newer invalidations. First publication waits for the full set. Later changes publish per page, so multi-page updates are not atomic.
 
 The strip is clipped to a rectangular viewport. Each child stays at its assigned horizontal position. Moving an unchanged strip sets one SurfaceControl position. A timed turn uses the main thread's Choreographer and FastOutSlowIn. Intermediate offsets are plain integers. The controller publishes settled page changes through Compose state. App code observing those changes can still cause work at settlement.
 
@@ -74,7 +77,7 @@ See the [backlog](BACKLOG.md) for open work.
 
 ## License
 
-Content Compose is licensed under the [Apache License, Version 2.0](LICENSE), the same license used by [AndroidX](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/LICENSE.txt). The renderer grew out of Doxa's TurnLab. The Android implementation uses platform and AndroidX APIs and contains no vendored AndroidX source.
+Compose Content is licensed under the [Apache License, Version 2.0](LICENSE), the same license used by [AndroidX](https://android.googlesource.com/platform/frameworks/support/+/androidx-main/LICENSE.txt). The renderer grew out of Doxa's TurnLab. The Android implementation uses platform and AndroidX APIs and contains no vendored AndroidX source.
 
 ## ResidentViewport
 

@@ -2,8 +2,10 @@ plugins {
     id("com.android.library")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+group = "io.github.fpqc.composecontent"
+
 android {
-    namespace = "dev.contentcompose"
+    namespace = "io.github.fpqc.composecontent"
     compileSdk = 37
     defaultConfig { minSdk = 35 }
     buildFeatures { compose = true }
