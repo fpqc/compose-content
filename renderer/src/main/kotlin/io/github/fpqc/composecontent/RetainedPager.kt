@@ -197,9 +197,11 @@ private class RetainedPager(private val motion: ResidentMotion, private val all:
         try {
             while (span > 0f && from != to) {
                 val time = suspendCancellableCoroutine<Long> { continuation ->
-                    val tick = Choreographer.FrameCallback { continuation.resumeWith(Result.success(it)) }
-                    continuation.invokeOnCancellation { clock.removeFrameCallback(tick) }
-                    clock.postFrameCallback(tick)
+                    val tick = Choreographer.VsyncCallback { data ->
+                        continuation.resumeWith(Result.success(data.preferredFrameTimeline.expectedPresentationTimeNanos))
+                    }
+                    continuation.invokeOnCancellation { clock.removeVsyncCallback(tick) }
+                    clock.postVsyncCallback(tick)
                 }
                 if (token != generation) throw CancellationException("Viewport changed")
                 val t = ((time - start) / span).coerceIn(0f, 1f)
