@@ -36,6 +36,38 @@ internal data class StackFrame(val center: Int, val delta: Float, val dragging: 
 internal fun visiblePair(relative: Int, delta: Float): Boolean =
     abs(relative - delta) < 1f
 
+// Predict only a single adjacent step. Fresh opens and jumps have no reliable direction.
+internal fun overviewCandidate(previous: Int, center: Int, count: Int): Int? {
+    if (previous !in 0 until count || center !in 0 until count) return null
+    val step = center - previous
+    if (abs(step) != 1) return null
+    return (center + 2 * step).takeIf { it in 0 until count }
+}
+
+internal fun residentRange(center: Int, count: Int, spare: Int?): IntRange {
+    val first = center - if (spare == center - 2) 2 else 1
+    val last = center + if (spare == center + 2) 2 else 1
+    return maxOf(0, first)..minOf(count - 1, last)
+}
+
+private class OverviewWindow(var previous: Int) {
+    var spare by mutableStateOf<Int?>(null)
+}
+
+@Composable
+private fun rememberSpare(pager: RetainedPager, center: Int, count: Int): Int? {
+    val window = remember(pager, count) { OverviewWindow(center) }
+    LaunchedEffect(window, center) {
+        val candidate = overviewCandidate(window.previous, center, count)
+        window.previous = center
+        // Let the crossing frame finish first. A new center or leaving overview
+        // cancels the pending preparation, including on rapid reversals.
+        if (candidate != null) withFrameNanos { }
+        window.spare = candidate
+    }
+    return window.spare
+}
+
 /** One stable composition and display list per resident page. Only the current page accepts input. */
 @Composable
 internal fun RetainedViewport(
@@ -54,7 +86,8 @@ internal fun RetainedViewport(
         }
     }
     SideEffect { pager.select(center, count, reverse, overview) }
-    val range = if (all) 0 until count else maxOf(0, center - 1)..minOf(count - 1, center + 1)
+    val spare = if (overview && !all) rememberSpare(pager, center, count) else null
+    val range = if (all) 0 until count else residentRange(center, count, spare)
     Box(modifier.clipToBounds().background(Color(background)).onSizeChanged { pager.resize(it.width) }) {
         for (index in range) key(pager, index) {
             val relative = index - center
@@ -92,6 +125,9 @@ private class PageNode(var element: PageElement) : Modifier.Node(), DrawModifier
 
     override fun ContentDrawScope.draw() {
         val (pager, _, relative, zoom, gap) = element
+        // Measure the spare at reading size but never paint it. It will retain
+        // its page key when it becomes an ordinary neighbor.
+        if (abs(relative) > 1 && !pager.all) return
         val fraction = zoom.value
         val delta = pager.delta
         val slide = fraction > 0f || pager.overview || pager.transition == Transition.Slide
@@ -107,7 +143,7 @@ private class PageNode(var element: PageElement) : Modifier.Node(), DrawModifier
     }
 }
 
-private class RetainedPager(private val motion: ResidentMotion, private val all: Boolean) : MotionHost {
+private class RetainedPager(private val motion: ResidentMotion, val all: Boolean) : MotionHost {
     val nodes = mutableMapOf<Int, PageNode>()
     val transition get() = motion.transition
     var fade by mutableFloatStateOf(0f)

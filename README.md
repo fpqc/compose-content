@@ -30,7 +30,7 @@ Run the [sample reader](sample/src/main/kotlin/io/github/fpqc/composecontent/sam
 
 | For | Use | Pages kept in composition |
 | --- | --- | --- |
-| Books and long documents | `ResidentViewport` | Current page and its immediate neighbors |
+| Books and long documents | `ResidentViewport` | Current page and its immediate neighbors, plus at most one prepared page ahead in overview |
 | Short documents | `ContentViewport` | Every page |
 
 Both accept ordinary page composables. The library is available as a local Gradle module, with no published artifact yet.
