@@ -143,8 +143,8 @@ private class PageNode(var element: PageElement) : Modifier.Node(), DrawModifier
     }
 }
 
-private class RetainedPager(private val motion: ResidentMotion, val all: Boolean) : MotionHost {
-    val nodes = mutableMapOf<Int, PageNode>()
+internal class RetainedPager(private val motion: ResidentMotion, val all: Boolean) : MotionHost {
+    val nodes = mutableMapOf<Int, DrawModifierNode>()
     val transition get() = motion.transition
     var fade by mutableFloatStateOf(0f)
     var delta = 0f
@@ -156,13 +156,29 @@ private class RetainedPager(private val motion: ResidentMotion, val all: Boolean
     private var center = -1
     private var count = 0
     private var width = 0
-    private var generation = 0L
+    var generation = 0L
+        private set
+    private var destination = -1
     private var absolute: Double? = null
+
+    fun beginMotion(target: Int = -1): Long {
+        destination = target
+        return ++generation
+    }
 
     fun select(page: Int, total: Int, reverse: Boolean, zoom: Boolean) {
         val sign = if (reverse) -1 else 1
-        if (center == page && count == total && direction == sign && overview == zoom) return
-        generation++
+        if (center == page && direction == sign && overview == zoom) {
+            if (count == total) return
+            // A paginator can revise the tail while the current spread stays put.
+            // Keep both the finger offset and the animation token if all visible
+            // pages survive. A tap can have a destination before its first frame.
+            if (!zoom && destination < total && delta <= total - 1 - page) {
+                count = total
+                return
+            }
+        }
+        beginMotion()
         if (!zoom || !overview || total != count) absolute = null
         center = page
         count = total
@@ -206,7 +222,7 @@ private class RetainedPager(private val motion: ResidentMotion, val all: Boolean
 
     override fun progress(value: Float) {
         if (overview || !value.isFinite()) return
-        generation++
+        beginMotion()
         show(value.coerceIn(if (center > 0) -1f else 0f, if (center + 1 < count) 1f else 0f), true)
     }
 
@@ -216,7 +232,7 @@ private class RetainedPager(private val motion: ResidentMotion, val all: Boolean
     }
 
     override fun reset() {
-        generation++
+        beginMotion()
         absolute = null
         show(0f)
     }
@@ -224,7 +240,7 @@ private class RetainedPager(private val motion: ResidentMotion, val all: Boolean
     override suspend fun animateTo(page: Int, millis: Int): Boolean {
         if (overview) { reset(); return page in 0 until count }
         if (!resident(page)) return false
-        val token = ++generation
+        val token = beginMotion(page)
         val from = delta
         val to = (page - center).toFloat()
         val span = millis * 1e6f * ValueAnimator.getDurationScale()

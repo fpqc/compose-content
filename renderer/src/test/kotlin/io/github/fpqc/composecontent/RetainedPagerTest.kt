@@ -17,6 +17,65 @@ class RetainedPagerTest {
         }
     }
 
+    @Test fun correctingTheTailPreservesBothDragsAndUpdatesTheBounds() {
+        for (reverse in listOf(false, true)) {
+            val motion = ResidentMotion(Transition.Stack)
+            val pager = RetainedPager(motion, all = false)
+            pager.select(765, 799, reverse, false)
+            pager.resize(1000)
+            for (step in listOf(-1, 1)) {
+                pager.progress(step * .7f)
+                val drag = pager.generation
+                for (total in listOf(1122, 767, 799)) {
+                    pager.select(765, total, reverse, false)
+                    assertEquals(drag, pager.generation)
+                    assertEquals(StackFrame(765, step * .7f, true), motion.stack)
+                    assertEquals(765 + step, pager.target(0f))
+                }
+            }
+            // Shrinking away the exposed page cancels the drag. Growing the
+            // count again makes that neighbor available to the next drag.
+            pager.select(765, 766, reverse, false)
+            assertNull(motion.stack)
+            pager.progress(1f)
+            assertEquals(765, pager.target(0f))
+            pager.select(765, 767, reverse, false)
+            pager.progress(1f)
+            assertEquals(766, pager.target(0f))
+        }
+    }
+
+    @Test fun correctionsKeepOnlyValidAnimationTargetsBeforeTheFirstFrame() {
+        val pager = RetainedPager(ResidentMotion(), all = false)
+        pager.select(5, 10, false, false)
+        val forward = pager.beginMotion(6)
+        pager.select(5, 12, false, false)
+        pager.select(5, 7, false, false)
+        assertEquals(forward, pager.generation)
+        pager.select(5, 6, false, false)
+        assertNotEquals(forward, pager.generation)
+        pager.select(5, 10, false, false)
+        val backward = pager.beginMotion(4)
+        pager.select(5, 6, false, false)
+        assertEquals(backward, pager.generation)
+        pager.select(3, 4, false, false)
+        assertNotEquals(backward, pager.generation)
+    }
+
+    @Test fun viewportChangesStillCancelRetainedTurns() {
+        val pager = RetainedPager(ResidentMotion(), all = false)
+        pager.select(5, 10, false, false)
+        val direction = pager.beginMotion(4)
+        pager.select(5, 12, true, false)
+        assertNotEquals(direction, pager.generation)
+        val mode = pager.beginMotion(6)
+        pager.select(5, 16, true, true)
+        assertNotEquals(mode, pager.generation)
+        pager.position(5.25)
+        pager.select(5, 14, true, true)
+        assertEquals(0f, pager.delta, 0f)
+    }
+
     @Test fun stackKeepsLowerPageOnTopInBothDirections() {
         for (step in 1..9) {
             val progress = step / 10f
